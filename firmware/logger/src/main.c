@@ -457,6 +457,7 @@ static void handle_command(char *line)
 		kp = v;
 	} else if (strcmp(line, "ki") == 0 && has_arg) {
 		ki = v;
+		integ = 0.0f; /* a new Ki starts from a clean integral (see pid_update) */
 	} else if (strcmp(line, "bias") == 0 && has_arg && v > 0) {
 		bias_hz = v;
 	} else if (strcmp(line, "setpoint") == 0 && has_arg && v > 0) {
@@ -514,7 +515,10 @@ static int32_t pid_update(float e_filt_j, float dt_s)
 	bool saturated_high = (u > f_max) && (err > 0);
 	bool saturated_low = (u < f_min) && (err < 0);
 
-	if (!saturated_high && !saturated_low) {
+	/* Only integrate while the integral term is in use. Without this check, the integral kept
+	 * growing during the P-only run (2026-12-10, +1.1 J*s by 15:48) and switched in all at once
+	 * when Ki was set. */
+	if (ki != 0.0f && !saturated_high && !saturated_low) {
 		integ += err * dt_s;
 	}
 	u = bias_hz + kp * err + ki * integ;
