@@ -171,6 +171,11 @@ struct sensor_result {
 };
 
 static bool need_reset = true; /* reset both sensors before the next event */
+static int64_t last_reset_ms;   /* uptime of the last successful reset */
+/* Reset both sensors again at the first event after this many seconds (0 = only after failures).
+ * On 2026-12-09 and 2026-12-10 a sensor drifted into a high-current state (about 240 uW, then about
+ * 40 uW) without any I2C error, so a reset that only runs after failures never cleared it. */
+static int32_t reset_period_s = 300;
 
 /* SHT40 checksum: CRC-8, polynomial 0x31, start value 0xFF */
 static uint8_t sht_crc(const uint8_t *d, int n)
@@ -248,6 +253,7 @@ static int sensor_event(struct sensor_result *r)
 		err = sensors_reset();
 		if (err == 0) {
 			need_reset = false;
+			last_reset_ms = k_uptime_get();
 			printk("# sensors reset (ADS1115 general call, SHT40 0x94, ADS single-shot)\n");
 		}
 	}
@@ -353,10 +359,10 @@ static int32_t pid_interval_ms = 10000;
 static void print_params(void)
 {
 	printk("# params mode=%c interval=%d kp=%g ki=%g bias=%g setpoint=%.3f cap=%.4f vmin=%d "
-	       "filt=%g imin=%d imax=%d cal0=%.4f cal1=%.4f\n",
+	       "filt=%g imin=%d imax=%d cal0=%.4f cal1=%.4f rstper=%d\n",
 	       mode_ch[mode], interval_ms, (double)kp, (double)ki, (double)bias_hz,
 	       (double)setpoint_v, (double)cap_f, vmin_mv, (double)filt_s, imin_ms, imax_ms,
-	       (double)cal0, (double)cal1);
+	       (double)cal0, (double)cal1, reset_period_s);
 }
 
 static void print_help(void)
@@ -371,6 +377,7 @@ static void print_help(void)
 	       "#   filt <s>              energy filter time constant\n"
 	       "#   imin <ms>  imax <ms>  interval limits for closed loop\n"
 	       "#   cal0 <x>  cal1 <x>    gain corrections for vout_mv and vstore_mv\n"
+	       "#   rstper <s>            reset both sensors at the first event after this long (0 = off)\n"
 	       "#   once                  one event at the next line (any mode)\n"
 	       "#   probe                 read both sensors once: ADS config, SHT serial (VOUT-gated)\n"
 	       "#   reset                 reset both sensors before the next event\n"
@@ -472,6 +479,8 @@ static void handle_command(char *line)
 		imin_ms = (int32_t)v;
 	} else if (strcmp(line, "imax") == 0 && has_arg && v >= 100) {
 		imax_ms = (int32_t)v;
+	} else if (strcmp(line, "rstper") == 0 && has_arg && v >= 0) {
+		reset_period_s = (int32_t)v;
 	} else if (strcmp(line, "cal0") == 0 && has_arg && v > 0) {
 		cal0 = v;
 	} else if (strcmp(line, "cal1") == 0 && has_arg && v > 0) {
@@ -644,6 +653,12 @@ int main(void)
 			} else {
 				sensors_probe();
 			}
+		}
+
+		/* Periodic sensor reset: clears a sensor stuck in a high-current state (see reset_period_s).
+		 * It runs inside the next event, adds a few ms of I2C and one '#' line to the log. */
+		if (due && reset_period_s > 0 && now - last_reset_ms >= (int64_t)reset_period_s * 1000) {
+			need_reset = true;
 		}
 
 		if (due) {
