@@ -11,10 +11,11 @@
  * There is a line at least once per second, plus one extra line for every event, so the capacitor
  * voltage is always logged at 1 Hz or faster even when events are 30 s apart.
  *
- * Three modes, switched by typing a command (no reflash between runs):
+ * Four modes, switched by typing a command (no reflash between runs):
  *   L  log only      ADC every second, I2C never touched. Same as bringup. Default after reset.
  *   F  fixed rate    one event every `interval` ms.
- *   P  closed loop   the controller picks the interval to hold stored energy near the setpoint.
+ *   P  closed loop   PI controller: picks the interval to hold stored energy near the setpoint.
+ *   O  closed loop   harvest estimator + P: spends the estimated harvest, P pulls back to the setpoint.
  *
  * Guardrails against the nRF powering the sensors through SDA/SCL (see the overlay for 1 and 3):
  *   1. No internal pull-ups on D4/D5.
@@ -47,6 +48,8 @@
  *   rh           SHT40 relative humidity, %                                }
  *   err          0 ok; -EAGAIN skipped (VOUT low); -EILSEQ SHT40 checksum; other negative = I2C error
  *                (the boot banner prints the numbers)
+ *   e_obs_uj     harvest estimator: its estimate of the stored energy, microjoules
+ *   p_obs_uw     harvest estimator: net power into the capacitor with no sensing (harvest minus idle), uW
  *
  * Lines starting with '#' are comments (boot banner, echoed commands, parameter dumps).
  * Type `help` for the command list.
@@ -335,8 +338,8 @@ static void sensors_probe(void)
 
 /* ---------------- Settings that can be changed over serial ---------------- */
 
-enum mode { MODE_LOG, MODE_FIXED, MODE_PID };
-static const char mode_ch[] = {'L', 'F', 'P'};
+enum mode { MODE_LOG, MODE_FIXED, MODE_PID, MODE_OBS };
+static const char mode_ch[] = {'L', 'F', 'P', 'O'};
 
 static enum mode mode = MODE_LOG;
 static int32_t interval_ms = 10000;  /* fixed-mode interval */
@@ -352,6 +355,9 @@ static int32_t imax_ms = 60000;      /* slowest allowed interval */
 static float cal0 = 1.0f;            /* gain correction for vout_mv  */
 static float cal1 = 1.0f;            /* gain correction for vstore_mv */
 
+static float eev_j = 36e-6f;          /* energy one sensing event costs the capacitor (Step 1: 33-39 uJ) */
+static float tobs_s = 120.0f;        /* harvest estimator time constant */
+
 /* Controller state */
 static float integ = 0.0f;           /* integral of the energy error, J*s */
 static int32_t pid_interval_ms = 10000;
@@ -359,16 +365,16 @@ static int32_t pid_interval_ms = 10000;
 static void print_params(void)
 {
 	printk("# params mode=%c interval=%d kp=%g ki=%g bias=%g setpoint=%.3f cap=%.4f vmin=%d "
-	       "filt=%g imin=%d imax=%d cal0=%.4f cal1=%.4f rstper=%d\n",
+	       "filt=%g imin=%d imax=%d cal0=%.4f cal1=%.4f rstper=%d eev=%.1f tobs=%g\n",
 	       mode_ch[mode], interval_ms, (double)kp, (double)ki, (double)bias_hz,
 	       (double)setpoint_v, (double)cap_f, vmin_mv, (double)filt_s, imin_ms, imax_ms,
-	       (double)cal0, (double)cal1, reset_period_s);
+	       (double)cal0, (double)cal1, reset_period_s, (double)(eev_j * 1e6f), (double)tobs_s);
 }
 
 static void print_help(void)
 {
 	printk("# commands (type, then Enter):\n"
-	       "#   mode log|fixed|pid    switch mode (log = no I2C)\n"
+	       "#   mode log|fixed|pid|obs  switch mode (log = no I2C; obs = harvest estimator + P)\n"
 	       "#   interval <ms>         fixed-mode event interval\n"
 	       "#   kp <Hz/J>  ki <Hz/(J*s)>  bias <Hz>   controller gains and balance rate\n"
 	       "#   setpoint <V>          target capacitor voltage for closed loop\n"
@@ -378,6 +384,7 @@ static void print_help(void)
 	       "#   imin <ms>  imax <ms>  interval limits for closed loop\n"
 	       "#   cal0 <x>  cal1 <x>    gain corrections for vout_mv and vstore_mv\n"
 	       "#   rstper <s>            reset both sensors at the first event after this long (0 = off)\n"
+	       "#   eev <uJ>  tobs <s>    event energy and time constant of the harvest estimator\n"
 	       "#   once                  one event at the next line (any mode)\n"
 	       "#   probe                 read both sensors once: ADS config, SHT serial (VOUT-gated)\n"
 	       "#   reset                 reset both sensors before the next event\n"
@@ -454,8 +461,11 @@ static void handle_command(char *line)
 			mode = MODE_PID;
 			integ = 0.0f; /* start the integral from zero */
 			next_event_ms = k_uptime_get();
+		} else if (strcmp(arg, "obs") == 0) {
+			mode = MODE_OBS; /* the estimator has been running all along, so no reset needed */
+			next_event_ms = k_uptime_get();
 		} else {
-			printk("# ? mode must be log, fixed or pid\n");
+			printk("# ? mode must be log, fixed, pid or obs\n");
 			return;
 		}
 	} else if (strcmp(line, "interval") == 0 && has_arg && v >= 100) {
@@ -479,6 +489,10 @@ static void handle_command(char *line)
 		imin_ms = (int32_t)v;
 	} else if (strcmp(line, "imax") == 0 && has_arg && v >= 100) {
 		imax_ms = (int32_t)v;
+	} else if (strcmp(line, "eev") == 0 && has_arg && v > 0) {
+		eev_j = v * 1e-6f;
+	} else if (strcmp(line, "tobs") == 0 && has_arg && v >= 10) {
+		tobs_s = v;
 	} else if (strcmp(line, "rstper") == 0 && has_arg && v >= 0) {
 		reset_period_s = (int32_t)v;
 	} else if (strcmp(line, "cal0") == 0 && has_arg && v > 0) {
@@ -535,6 +549,60 @@ static int32_t pid_update(float e_filt_j, float dt_s)
 	return (int32_t)(1000.0f / u);
 }
 
+/*
+ * Harvest estimator (an "observer"; a fixed-gain Kalman filter for this plant).
+ * It keeps two numbers:
+ *   obs_e  the stored energy, J (a cleaner copy of the noisy measurement)
+ *   obs_p  the net power into the capacitor with no sensing, W (harvest minus idle draw, "P0")
+ * Every CSV line it does three things:
+ *   1. predict: E should now be  obs_e + obs_p*dt - eev*(events on this line)
+ *   2. compare the prediction with the measured E: the difference r is the "surprise"
+ *   3. correct both numbers a little in the direction of the surprise:
+ *        obs_e += a*r   with a = 2*dt/tobs       (the energy estimate follows the data)
+ *        obs_p += b*r   with b = dt/tobs^2       (a lasting surprise must mean the harvest changed)
+ * These two gains make both estimates settle like a critically damped system with time constant
+ * tobs, so obs_p tracks changes in the harvest over about 2*tobs while ignoring the ADC noise.
+ * It runs in every mode, so every log also records the harvest estimate (p_obs_uw column).
+ */
+static float obs_e;
+static float obs_p;
+static bool have_obs;
+
+static void observer_update(float e_meas_j, float dt_s, int events)
+{
+	if (!have_obs || dt_s <= 0.0f) {
+		obs_e = e_meas_j;
+		obs_p = 0.0f;
+		have_obs = true;
+		return;
+	}
+	float a = MIN(2.0f * dt_s / tobs_s, 1.0f);
+	float b = dt_s / (tobs_s * tobs_s);
+	float e_pred = obs_e + obs_p * dt_s - eev_j * (float)events;
+	float r = e_meas_j - e_pred;
+
+	obs_e = e_pred + a * r;
+	obs_p += b * r;
+}
+
+/*
+ * Controller in obs mode: event rate f = obs_p / eev + kp * (obs_e - E_target).
+ * The first term spends exactly the estimated harvest (feedforward); the second pulls the stored
+ * energy back to the setpoint with time constant 1/(eev*kp). No integral term is needed: when the
+ * harvest changes, obs_p follows it, which does the integral's job. And because obs_p is an estimate
+ * of the plant rather than a controller state, it cannot wind up while the rate is at a limit.
+ */
+static int32_t obs_control(void)
+{
+	float e_target = 0.5f * cap_f * setpoint_v * setpoint_v;
+	float f_min = 1000.0f / (float)imax_ms;
+	float f_max = 1000.0f / (float)imin_ms;
+	float u = obs_p / eev_j + kp * (obs_e - e_target);
+
+	u = CLAMP(u, f_min, f_max);
+	return (int32_t)(1000.0f / u);
+}
+
 /* ---------------- Main loop ---------------- */
 
 #define ROW_PERIOD_MS 1000 /* at least one CSV line per second */
@@ -579,7 +647,7 @@ int main(void)
 	       -EAGAIN, -EILSEQ);
 	print_params();
 	printk("t_ms,mode,d0_raw,d1_raw,d0_span,d1_span,vout_mv,vstore_mv,e_uj,e_filt_uj,interval_ms,"
-	       "event,skipped,ads_raw,teg_mv,sht_t_raw,sht_rh_raw,temp_c,rh,err\n");
+	       "event,skipped,ads_raw,teg_mv,sht_t_raw,sht_rh_raw,temp_c,rh,err,e_obs_uj,p_obs_uw\n");
 
 	last_row_ms = k_uptime_get();
 	next_row_ms = last_row_ms;
@@ -683,10 +751,15 @@ int main(void)
 		 * Fixed mode: the typed interval. Closed loop: whatever the controller says now. ---- */
 		int32_t iv = 0;
 
+		observer_update(e_j, dt_s, event); /* harvest estimate, every line, every mode */
+
 		if (mode == MODE_FIXED) {
 			iv = interval_ms;
 		} else if (mode == MODE_PID) {
 			pid_interval_ms = pid_update(e_filt_j, dt_s);
+			iv = pid_interval_ms;
+		} else if (mode == MODE_OBS) {
+			pid_interval_ms = obs_control();
 			iv = pid_interval_ms;
 		}
 		if (mode != MODE_LOG && due) {
@@ -694,7 +767,7 @@ int main(void)
 			if (next_event_ms <= now) {
 				next_event_ms = now + iv; /* fell behind: restart the cadence from now */
 			}
-		} else if (mode == MODE_PID && next_event_ms > now + iv) {
+		} else if ((mode == MODE_PID || mode == MODE_OBS) && next_event_ms > now + iv) {
 			next_event_ms = now + iv; /* the controller sped up: don't wait out the old interval */
 		}
 
@@ -713,9 +786,9 @@ int main(void)
 			strcpy(sens, ",,,,,"); /* six empty fields */
 		}
 
-		printk("%lld,%c,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d\n", now, mode_ch[mode], r0, r1,
-		       s0, s1, vout_mv, vst_mv, (int32_t)(e_j * 1e6f), (int32_t)(e_filt_j * 1e6f), iv,
-		       event, skipped, sens, err);
+		printk("%lld,%c,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%.2f\n", now, mode_ch[mode], r0,
+		       r1, s0, s1, vout_mv, vst_mv, (int32_t)(e_j * 1e6f), (int32_t)(e_filt_j * 1e6f), iv,
+		       event, skipped, sens, err, (int32_t)(obs_e * 1e6f), (double)(obs_p * 1e6f));
 
 		last_row_ms = now;
 		if (now >= next_row_ms) {
