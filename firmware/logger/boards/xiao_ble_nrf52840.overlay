@@ -1,0 +1,76 @@
+/* TEG logger overlay (2026-12-10)
+ *
+ * ADC: identical to firmware/bringup, so the 2026-12-09 calibration pairs (raw counts vs meter) stay valid.
+ *   D0 = P0.02 = AIN0 (VOUT divider), D1 = P0.03 = AIN1 (VSTORE divider).
+ *   Divider: 2.2 MOhm top, 510 kOhm bottom, ratio 0.1882.
+ *   Gain 1/2 with the internal 0.6 V reference = 1.2 V full scale, 14-bit, oversampling 4.
+ *
+ * I2C: D4 = P0.04 = SDA, D5 = P0.05 = SCL (i2c1, the XIAO header I2C).
+ *   Guardrail 1 against backfeed: the pin states below have NO bias-pull-up, so the nRF's internal
+ *   pull-ups stay off. The only pull-ups on the bus are the ones on the sensor breakouts, which sit on
+ *   LTC3108 VOUT. The nRF can then only pull SDA/SCL low, never feed current into the sensors.
+ *   Guardrail 3: the "sleep" state has low-power-enable, which disconnects both pins while the firmware
+ *   has the I2C peripheral suspended between events.
+ */
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+#include <zephyr/dt-bindings/pinctrl/nrf-pinctrl.h>
+
+/ {
+	zephyr,user {
+		io-channels = <&adc 0>, <&adc 1>;
+	};
+};
+
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+		zephyr,input-positive = <NRF_SAADC_AIN0>;
+		zephyr,resolution = <14>;
+		zephyr,oversampling = <4>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+		zephyr,input-positive = <NRF_SAADC_AIN1>;
+		zephyr,resolution = <14>;
+		zephyr,oversampling = <4>;
+	};
+};
+
+&pinctrl {
+	/* Active state: the I2C peripheral owns the pins, open-drain, no internal pull-up. */
+	i2c1_default_nopull: i2c1_default_nopull {
+		group1 {
+			psels = <NRF_PSEL(TWIM_SDA, 0, 4)>,
+				<NRF_PSEL(TWIM_SCL, 0, 5)>;
+		};
+	};
+
+	/* Suspended state: pins disconnected (high impedance), no pull-up. */
+	i2c1_sleep_nopull: i2c1_sleep_nopull {
+		group1 {
+			psels = <NRF_PSEL(TWIM_SDA, 0, 4)>,
+				<NRF_PSEL(TWIM_SCL, 0, 5)>;
+			low-power-enable;
+		};
+	};
+};
+
+&i2c1 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	pinctrl-0 = <&i2c1_default_nopull>;
+	pinctrl-1 = <&i2c1_sleep_nopull>;
+	pinctrl-names = "default", "sleep";
+};
