@@ -200,10 +200,12 @@ static int sensors_reset(void)
 	uint8_t sht_reset = SHT_CMD_SOFT_RESET;
 	int err;
 
-	/* ADS1115 general-call reset: byte 0x06 sent to address 0x00. */
+	/* ADS1115 general-call reset: byte 0x06 sent to address 0x00.
+	 * Not fatal if nobody acknowledges it (seen on 2026-12-10: -5). The explicit single-shot config
+	 * written at the end of this function puts the ADS1115 in the state we need either way. */
 	err = i2c_write(i2c, &gc_reset, 1, 0x00);
 	if (err < 0) {
-		return err;
+		printk("# general-call reset not acknowledged (%d), continuing\n", err);
 	}
 	err = i2c_write(i2c, &sht_reset, 1, SHT_ADDR);
 	if (err < 0) {
