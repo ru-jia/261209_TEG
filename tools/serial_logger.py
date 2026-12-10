@@ -32,7 +32,7 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--note", default="run", help="short run description, used in the file name and header")
     ap.add_argument("--cap", default="", help="capacitor label, e.g. A")
-    ap.add_argument("--c_farad", default="0.1 (nominal)", help="capacitance used for energy")
+    ap.add_argument("--c_farad", default="0.17 (cap A, measured 2026-12-10)", help="capacitance used for energy")
     ap.add_argument("--hotplate", default="", help="hot-plate level / setpoint")
     ap.add_argument("--meter", default="", help="where the meter is and its input resistance, e.g. 'g22, 10 MOhm'")
     ap.add_argument("--outdir", default="data")

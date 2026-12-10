@@ -319,7 +319,7 @@ static float kp = 0.0f;              /* Hz per J of surplus energy */
 static float ki = 0.0f;              /* Hz per (J*s) */
 static float bias_hz = 0.1f;         /* event rate at zero error (the balance rate f*) */
 static float setpoint_v = 4.0f;      /* target capacitor voltage; energy target = 0.5*C*V^2 */
-static float cap_f = 0.1f;           /* capacitance; nominal until calibrated */
+static float cap_f = 0.17f;          /* capacitance of capacitor A, measured 2026-12-10 (nominal 0.1 F) */
 static int32_t vmin_mv = 3100;       /* no I2C below this VOUT */
 static float filt_s = 10.0f;         /* energy filter time constant */
 static int32_t imin_ms = 200;        /* fastest allowed interval */
