@@ -1,5 +1,6 @@
 {
     "nrf-connect.applications": [
-        "${workspaceFolder}/firmware/bringup"
+        "${workspaceFolder}/firmware/bringup",
+        "${workspaceFolder}/firmware/logger"
     ]
 }
