@@ -207,12 +207,20 @@ static int sensors_reset(void)
 	if (err < 0) {
 		printk("# general-call reset not acknowledged (%d), continuing\n", err);
 	}
+	/* The SHT40 also obeys the general call and is unreachable for up to 1 ms while it restarts.
+	 * Talking to it straight away was the -5 seen on 2026-12-10 12:36. */
+	k_msleep(2);
 	err = i2c_write(i2c, &sht_reset, 1, SHT_ADDR);
 	if (err < 0) {
+		printk("# reset failed: SHT40 soft reset (%d)\n", err);
 		return err;
 	}
 	k_msleep(2); /* SHT40 needs up to 1 ms after a soft reset */
-	return ads_write_config(ADS_CFG_IDLE);
+	err = ads_write_config(ADS_CFG_IDLE);
+	if (err < 0) {
+		printk("# reset failed: ADS1115 single-shot config (%d)\n", err);
+	}
+	return err;
 }
 
 static int bus_wake(void)
@@ -243,21 +251,29 @@ static int sensor_event(struct sensor_result *r)
 			printk("# sensors reset (ADS1115 general call, SHT40 0x94, ADS single-shot)\n");
 		}
 	}
+	/* `step` names the stage, so a failure line says exactly where it stopped. */
+	const char *step = "bus wake / reset";
+
 	if (err == 0) {
+		step = "ADS1115 start";
 		err = ads_write_config(ADS_CFG_START); /* ADS starts converting */
 	}
 	if (err == 0) {
+		step = "SHT40 start";
 		err = i2c_write(i2c, &cmd, 1, SHT_ADDR); /* SHT starts measuring */
 	}
 	if (err == 0) {
 		k_msleep(CONVERSION_WAIT_MS);
+		step = "ADS1115 read";
 		err = i2c_write_read(i2c, ADS_ADDR, &reg, 1, b, 2);
 	}
 	if (err == 0) {
 		r->ads_raw = (int16_t)((b[0] << 8) | b[1]);
+		step = "SHT40 read";
 		err = i2c_read(i2c, s, sizeof(s), SHT_ADDR);
 	}
 	if (err == 0) {
+		step = "SHT40 checksum";
 		if (sht_crc(s, 2) != s[2] || sht_crc(s + 3, 2) != s[5]) {
 			err = -EILSEQ;
 		} else {
@@ -267,6 +283,7 @@ static int sensor_event(struct sensor_result *r)
 	}
 	bus_sleep();
 	if (err != 0) {
+		printk("# event failed at %s (%d)\n", step, err);
 		need_reset = true; /* something went wrong: reset both sensors next time */
 	}
 	return err;
