@@ -352,8 +352,8 @@ static int32_t vmin_mv = 3100;       /* no I2C below this VOUT */
 static float filt_s = 10.0f;         /* energy filter time constant */
 static int32_t imin_ms = 200;        /* fastest allowed interval */
 static int32_t imax_ms = 60000;      /* slowest allowed interval */
-static float cal0 = 1.0f;            /* gain correction for vout_mv  */
-static float cal1 = 1.0f;            /* gain correction for vstore_mv */
+static float cal0 = 0.971f;          /* gain correction for vout_mv: D0 read 3 % high vs the meter (2026-12-09/10) */
+static float cal1 = 1.022f;          /* gain correction for vstore_mv: D1 read 2.2 % low vs the meter */
 
 static float eev_j = 36e-6f;          /* energy one sensing event costs the capacitor (Step 1: 33-39 uJ) */
 static float tobs_s = 120.0f;        /* harvest estimator time constant */
