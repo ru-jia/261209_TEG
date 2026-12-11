@@ -119,7 +119,6 @@ function build(name) {
       const n = t.node.label.length, inn = new Array(n).fill(0), out = new Array(n).fill(0), kids = [...Array(n)].map(() => []);
       t.link.source.forEach((s, k) => { out[s] += t.link.value[k]; inn[t.link.target[k]] += t.link.value[k]; kids[s].push(t.link.target[k]); });
       const val = inn.map((v, j) => Math.max(v, out[j]));
-      if (st.sankeyValues !== false) t.node.label = t.node.label.map((l, j) => `${l}  ${val[j].toFixed(1)} µW`);
       if (st.sankeyTop !== false && t.cols) {
         const innerH = lay.height - lay.margin.t - lay.margin.b, gap = st.sankeyGap ?? 10, ncol = Math.max(...t.cols) + 1;
         const place = ky => {                       // returns node tops (px) and the total height used
@@ -145,6 +144,17 @@ function build(name) {
         SANKEY_USED[name] = { ky, fit, maxval: Math.max(...val), pad: t.node.pad,
           sumR: val.filter((v, j) => t.cols[j] === ncol - 1).reduce((a, b) => a + b, 0), nR: t.cols.filter(c => c === ncol - 1).length };
       }
+      // Labels: {name} and {value} tokens; the number goes bold on its own line when the node is
+      // tall enough (smaller nodes keep one line so labels don't collide). Per-node text overrides.
+      const kyL = (SANKEY_USED[name] && SANKEY_USED[name].ky) || 4;
+      const fmt = j => (st.sankeyBold !== false ? `<b>${val[j].toFixed(1)} µW</b>` : `${val[j].toFixed(1)} µW`);
+      t.node.label = t.node.label.map((l, j) => {
+        const own = (st.nodeText || {})[j];
+        if (own !== undefined && own !== '') return own.replace(/\{value\}/g, fmt(j)).replace(/\{name\}/g, l);
+        if (st.sankeyValues === false) return l;
+        const tall = val[j] * kyL >= (st.sankeyBreakMin ?? 26);
+        return (st.sankeyBreak !== false && tall) ? `${l}<br>${fmt(j)}` : `${l}  ${fmt(j)}`;
+      });
       delete t.cols;
       if (st.sankeyLabels === false) t.node.label = t.node.label.map(() => '');
       return;
@@ -245,7 +255,12 @@ function panel() {
   // labels
   s = section('Labels', true);
   if (f.sankey) s.append(input('node labels', 'sankeyLabels', 'checkbox', true));
-  if (f.sankey) s.append(input('flow-chart layout', 'sankeyTop', 'checkbox', true), input('values in labels', 'sankeyValues', 'checkbox', true), input('node gap (px)', 'sankeyGap', 'number', 10, 'min="0" max="60"'));
+  if (f.sankey) s.append(input('flow-chart layout', 'sankeyTop', 'checkbox', true), input('values in labels', 'sankeyValues', 'checkbox', true), input('values bold', 'sankeyBold', 'checkbox', true), input('value on its own line', 'sankeyBreak', 'checkbox', true), input('…only if node taller than (px)', 'sankeyBreakMin', 'number', 26, 'min="0" max="200"'), input('node gap (px)', 'sankeyGap', 'number', 10, 'min="0" max="60"'));
+  if (f.sankey) {
+    const box = el('<div class="axis"><b>Node labels</b><div class="hint">Leave empty for the automatic label. Type &lt;br&gt; for a new line, &lt;b&gt;…&lt;/b&gt; for bold, {value} for the number and {name} for the original name, e.g. <code>sensing&lt;br&gt;{value}</code>.</div></div>');
+    f.data[0].node.label.forEach((lab, j) => { const r = input(lab, 'nodeText.' + j, 'text', '', 'placeholder="automatic" style="width:150px"'); box.append(r); });
+    s.append(box);
+  }
   if (lay.annotations && lay.annotations.length) {
     s.append(input('all text labels', 'allLabels', 'checkbox', true));
     f.layout.annotations.forEach((a, i) => {
