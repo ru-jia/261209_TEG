@@ -126,6 +126,8 @@ function build(name) {
       if (t.marker) { t.marker.color = e.color; if (t.marker.line) t.marker.line.color = e.color; }
     }
     if (e.width !== undefined && t.line) t.line.width = e.width;
+    if (e.opacity !== undefined) t.opacity = e.opacity;          // whole trace: line and markers
+    if (e.dash && t.line) t.line.dash = e.dash;
     if (e.size !== undefined && t.marker) t.marker.size = e.size;
     if (e.name !== undefined) t.name = e.name;
     if (e.visible === false) t.visible = false;
@@ -174,6 +176,11 @@ function input(label, path, type, dflt, attrs = '') {
   else { i.value = v; i.onchange = () => setv(path, type === 'number' ? (i.value === '' ? undefined : +i.value) : i.value); }
   return r;
 }
+function choice(label, path, opts, dflt) {
+  const v = getv(path) ?? dflt;
+  const r = el(`<div class="row"><label>${label}</label><select style="width:96px;padding:4px 6px;font-size:12px">${opts.map(o => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select></div>`);
+  const s = r.querySelector('select'); s.onchange = () => setv(path, s.value); return r;
+}
 function section(title, open) { const d = el(`<details ${open ? 'open' : ''}><summary>${title}</summary></details>`); return d; }
 
 function panel() {
@@ -213,8 +220,15 @@ function panel() {
       return;
     }
     const orig = FIGS[cur].data[i], c0 = hex(orig.line?.color || orig.marker?.color);
-    const box = el(`<div class="axis"><b>${orig.name}</b></div>`);
-    box.append(input('color', `traces.${i}.color`, 'color', c0), input('show', `traces.${i}.visible`, 'checkbox', true), input('legend name', `traces.${i}.name`, 'text', orig.name));
+    const panelTag = (orig.xaxis && orig.xaxis !== 'x') ? ` · panel ${orig.xaxis.slice(1)}` : (FIGS[cur].data.some(d => d.xaxis && d.xaxis !== 'x') ? ' · panel 1' : '');
+    const box = el(`<div class="axis"><b>${orig.name}${panelTag}</b></div>`);
+    box.append(input('color', `traces.${i}.color`, 'color', c0));
+    const op = input('opacity', `traces.${i}.opacity`, 'range', orig.opacity ?? 1, 'min="0" max="1" step="0.05" style="width:110px"');
+    const rng = op.querySelector('input'), out = el(`<span class="muted" style="width:32px;text-align:right">${(+rng.value).toFixed(2)}</span>`);
+    rng.oninput = () => out.textContent = (+rng.value).toFixed(2); rng.onchange = () => setv(`traces.${i}.opacity`, +rng.value);
+    op.append(out); box.append(op);
+    if (orig.line && orig.mode && orig.mode.includes('lines')) box.append(choice('line style', `traces.${i}.dash`, ['solid', 'dash', 'dot', 'dashdot', 'longdash'], orig.line.dash || 'solid'));
+    box.append(input('show', `traces.${i}.visible`, 'checkbox', true), input('legend name', `traces.${i}.name`, 'text', orig.name));
     if (orig.type === 'scatter' && orig.mode.includes('lines')) box.append(input('line width', `traces.${i}.width`, 'number', orig.line.width, 'min="0.5" max="8" step="0.5"'));
     if (orig.type === 'scatter' && orig.mode.includes('markers')) box.append(input('marker size', `traces.${i}.size`, 'number', orig.marker.size, 'min="2" max="30"'));
     s.append(box);
