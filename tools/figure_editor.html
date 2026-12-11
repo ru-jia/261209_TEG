@@ -112,6 +112,7 @@ function build(name) {
     if (t.type === 'sankey') {
       (st.nodes ? Object.entries(st.nodes) : []).forEach(([j, c]) => t.node.color[j] = c);
       if (st.linkAlpha !== undefined) t.link.color = t.link.color.map(c => c.replace(/[\d.]+\)$/, st.linkAlpha + ')'));   // keep each flow's hue, change only its opacity
+      if (st.sankeyThick !== undefined) t.node.thickness = st.sankeyThick;   // bar width (px)
       t.textfont = { family: 'Inter, sans-serif', size: st.font ?? 13, color: '#191919' };
       // Flow-chart layout: each node's children start level with its top; a node starts below
       // both its column neighbour and that neighbour's children. Plotly only draws node heights
@@ -138,7 +139,7 @@ function build(name) {
         const fit = lo, sk = SK[name] || {}, ky = sk.ky ?? fit;
         if (sk.pad !== undefined) t.node.pad = sk.pad;
         const { top } = place(ky);
-        t.node.x = t.cols.map(c => Math.min(0.999, Math.max(0.001, c / (ncol - 1))));
+        t.node.x = t.cols.map(c => Math.min(0.999, Math.max(0.001, ((st.sankeyColX || {})[c] ?? (100 * c / (ncol - 1))) / 100)));   // column positions, % of plot width
         t.node.y = top.map((y0, j) => Math.min(0.999, Math.max(0.001, (y0 + val[j] * ky / 2) / innerH)));   // Plotly places node centers
         t.arrangement = 'fixed';
         SANKEY_USED[name] = { ky, fit, maxval: Math.max(...val), pad: t.node.pad,
@@ -257,6 +258,11 @@ function panel() {
   if (f.sankey) s.append(input('node labels', 'sankeyLabels', 'checkbox', true));
   if (f.sankey) s.append(input('flow-chart layout', 'sankeyTop', 'checkbox', true), input('values in labels', 'sankeyValues', 'checkbox', true), input('values bold', 'sankeyBold', 'checkbox', true), input('value on its own line', 'sankeyBreak', 'checkbox', true), input('…only if node taller than (px)', 'sankeyBreakMin', 'number', 26, 'min="0" max="200"'), input('node gap (px)', 'sankeyGap', 'number', 10, 'min="0" max="60"'));
   if (f.sankey) {
+    const pos = el('<div class="axis"><b>Columns and bars</b><div class="hint">Column position is the bar\'s place across the plot, 0 = left edge, 100 = right edge.</div></div>');
+    const ncolS = Math.max(...f.data[0].cols) + 1;
+    for (let c = 0; c < ncolS; c++) pos.append(input(`column ${c + 1} position (%)`, 'sankeyColX.' + c, 'number', Math.round(100 * c / (ncolS - 1)), 'min="0" max="100" step="1"'));
+    pos.append(input('bar width (px)', 'sankeyThick', 'number', f.data[0].node.thickness, 'min="2" max="80"'));
+    s.append(pos);
     const box = el('<div class="axis"><b>Node labels</b><div class="hint">Leave empty for the automatic label. Type &lt;br&gt; for a new line, &lt;b&gt;…&lt;/b&gt; for bold, {value} for the number and {name} for the original name, e.g. <code>sensing&lt;br&gt;{value}</code>.</div></div>');
     f.data[0].node.label.forEach((lab, j) => { const r = input(lab, 'nodeText.' + j, 'text', '', 'placeholder="automatic" style="width:150px"'); box.append(r); });
     s.append(box);
