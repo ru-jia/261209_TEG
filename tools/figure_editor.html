@@ -113,30 +113,39 @@ function build(name) {
       (st.nodes ? Object.entries(st.nodes) : []).forEach(([j, c]) => t.node.color[j] = c);
       if (st.linkAlpha !== undefined) t.link.color = t.link.color.map(c => c.replace(/[\d.]+\)$/, st.linkAlpha + ')'));   // keep each flow's hue, change only its opacity
       t.textfont = { family: 'Inter, sans-serif', size: st.font ?? 13, color: '#191919' };
-      // Top-align every column (flow-chart look): place nodes ourselves instead of Plotly's centering.
+      // Flow-chart layout: each node's children start level with its top; a node starts below
+      // both its column neighbour and that neighbour's children. Plotly only draws node heights
+      // with its own scale (ky), so draw() measures ky and tunes node.pad until the layout fits.
+      const n = t.node.label.length, inn = new Array(n).fill(0), out = new Array(n).fill(0), kids = [...Array(n)].map(() => []);
+      t.link.source.forEach((s, k) => { out[s] += t.link.value[k]; inn[t.link.target[k]] += t.link.value[k]; kids[s].push(t.link.target[k]); });
+      const val = inn.map((v, j) => Math.max(v, out[j]));
+      if (st.sankeyValues !== false) t.node.label = t.node.label.map((l, j) => `${l}  ${val[j].toFixed(1)} µW`);
       if (st.sankeyTop !== false && t.cols) {
-        const n = t.node.label.length, val = new Array(n).fill(0), inn = new Array(n).fill(0), out = new Array(n).fill(0);
-        t.link.source.forEach((s, k) => { out[s] += t.link.value[k]; inn[t.link.target[k]] += t.link.value[k]; });
-        for (let j = 0; j < n; j++) val[j] = Math.max(inn[j], out[j]);
-        const innerH = lay.height - lay.margin.t - lay.margin.b, pad = t.node.pad, ncol = Math.max(...t.cols) + 1;
-        let ky = Infinity;
-        for (let c = 0; c < ncol && !SKY[name]; c++) {
-          const ids = t.cols.map((cc, j) => cc === c ? j : -1).filter(j => j >= 0);
-          const sum = ids.reduce((a, j) => a + val[j], 0);
-          ky = Math.min(ky, (innerH - (ids.length - 1) * pad) / sum);
-        }
-        if (SKY[name]) ky = SKY[name];   // the px-per-µW Plotly actually drew with (measured in draw)
-        t._ky = ky; t._maxval = Math.max(...val);
-        const x = [], y = [], top = new Array(ncol).fill(0);
-        for (let j = 0; j < n; j++) {
-          const c = t.cols[j], h = val[j] * ky;
-          x.push(Math.min(0.999, Math.max(0.001, c / (ncol - 1))));
-          y.push(Math.min(0.999, Math.max(0.001, (top[c] + h / 2) / innerH)));   // Plotly places node centers
-          top[c] += h + pad;
-        }
-        t.arrangement = 'fixed'; t.node.x = x; t.node.y = y;
+        const innerH = lay.height - lay.margin.t - lay.margin.b, gap = st.sankeyGap ?? 10, ncol = Math.max(...t.cols) + 1;
+        const place = ky => {                       // returns node tops (px) and the total height used
+          const top = new Array(n).fill(0), cursor = new Array(ncol).fill(0); let bottom = 0;
+          const put = (j, minTop) => {
+            const c = t.cols[j]; top[j] = Math.max(cursor[c], minTop);
+            let end = top[j] + val[j] * ky, kidEnd = top[j];
+            let kc = top[j];
+            for (const k of kids[j]) { put(k, kc); kc = top[k] + val[k] * ky + gap; kidEnd = Math.max(kidEnd, top[k] + val[k] * ky); }
+            cursor[c] = Math.max(end, kidEnd) + gap; bottom = Math.max(bottom, end, kidEnd);
+          };
+          t.cols.forEach((c, j) => { if (c === 0) put(j, 0); });
+          return { top, bottom };
+        };
+        let lo = 0, hi = 1000;                      // largest ky whose layout fits the plot height
+        for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; (place(m).bottom <= innerH ? lo = m : hi = m); }
+        const fit = lo, sk = SK[name] || {}, ky = sk.ky ?? fit;
+        if (sk.pad !== undefined) t.node.pad = sk.pad;
+        const { top } = place(ky);
+        t.node.x = t.cols.map(c => Math.min(0.999, Math.max(0.001, c / (ncol - 1))));
+        t.node.y = top.map((y0, j) => Math.min(0.999, Math.max(0.001, (y0 + val[j] * ky / 2) / innerH)));   // Plotly places node centers
+        t.arrangement = 'fixed';
+        SANKEY_USED[name] = { ky, fit, maxval: Math.max(...val), pad: t.node.pad,
+          sumR: val.filter((v, j) => t.cols[j] === ncol - 1).reduce((a, b) => a + b, 0), nR: t.cols.filter(c => c === ncol - 1).length };
       }
-      delete t.cols; SANKEY_USED[name] = { ky: t._ky, maxval: t._maxval }; delete t._ky; delete t._maxval;
+      delete t.cols;
       if (st.sankeyLabels === false) t.node.label = t.node.label.map(() => '');
       return;
     }
@@ -170,7 +179,7 @@ function build(name) {
 }
 
 const AUTO = {};
-const SKY = {}, SANKEY_USED = {};   // each axis's automatic range, so a single min or max can be set on its own
+const SK = {}, SANKEY_USED = {};   // each axis's automatic range, so a single min or max can be set on its own
 function draw() {
   if (!AUTO[cur]) {
     const st = store[cur]; const axes = st && st.axes; if (axes) delete st.axes;
@@ -182,11 +191,19 @@ function draw() {
   const { data, lay } = build(cur);
   (FIGS[cur].sankey ? Plotly.newPlot : Plotly.react)('stage', data, lay, { displaylogo: false, responsive: false, modeBarButtonsToRemove: ['toImage', 'select2d', 'lasso2d'] });
   if (FIGS[cur].sankey && SANKEY_USED[cur] && (store[cur] || {}).sankeyTop !== false) {
-    // Plotly sizes nodes with its own scale; measure it from the tallest node and re-place once.
-    const hs = [...document.querySelectorAll('#stage .sankey-node rect.node-rect')].map(r => +r.getAttribute('height'));
-    const real = Math.max(...hs) / SANKEY_USED[cur].maxval;
-    if (isFinite(real) && real > 0 && Math.abs(real - SANKEY_USED[cur].ky) / real > 0.005) {
-      SKY[cur] = real; const b2 = build(cur); Plotly.newPlot('stage', b2.data, b2.lay, { displaylogo: false, modeBarButtonsToRemove: ['toImage', 'select2d', 'lasso2d'] });
+    // Measure the scale Plotly drew with; nudge node.pad (which sets that scale) toward the fitted
+    // scale, and place nodes with the measured one. A few redraws converge.
+    for (let it = 0; it < 6; it++) {
+      const u = SANKEY_USED[cur];
+      const hs = [...document.querySelectorAll('#stage .sankey-node rect.node-rect')].map(r => +r.getAttribute('height'));
+      const real = Math.max(...hs) / u.maxval;
+      if (!(isFinite(real) && real > 0)) break;
+      const placedOk = Math.abs(real - u.ky) / real < 0.005, fits = real <= u.fit * 1.005;
+      if (placedOk && (fits && real >= u.fit * 0.97 || u.pad <= 0.5)) break;
+      let pad = u.pad + (real - u.fit) * u.sumR / Math.max(1, u.nR - 1);
+      pad = Math.max(0.5, Math.min(400, pad));
+      SK[cur] = { pad, ky: Math.abs(pad - u.pad) > 0.01 ? Math.min(u.fit, real) : real };
+      const b2 = build(cur); Plotly.newPlot('stage', b2.data, b2.lay, { displaylogo: false, modeBarButtonsToRemove: ['toImage', 'select2d', 'lasso2d'] });
     }
   }
   $('info').textContent = `${FIGS[cur].title} · ${lay.width} × ${lay.height} px · export ${lay.width * +$('scale').value} × ${lay.height * +$('scale').value} px`;
@@ -197,7 +214,7 @@ function setv(path, val) {
   const st = store[cur] = store[cur] || {};
   let o = st; const p = path.split('.');
   for (let i = 0; i < p.length - 1; i++) o = o[p[i]] = o[p[i]] || {};
-  o[p[p.length - 1]] = val; save(); delete SKY[cur]; draw();
+  o[p[p.length - 1]] = val; save(); delete SK[cur]; draw();
 }
 function getv(path) { let o = store[cur] || {}; for (const k of path.split('.')) { if (o == null) return undefined; o = o[k]; } return o; }
 const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; };
@@ -228,7 +245,7 @@ function panel() {
   // labels
   s = section('Labels', true);
   if (f.sankey) s.append(input('node labels', 'sankeyLabels', 'checkbox', true));
-  if (f.sankey) s.append(input('top-align columns', 'sankeyTop', 'checkbox', true));
+  if (f.sankey) s.append(input('flow-chart layout', 'sankeyTop', 'checkbox', true), input('values in labels', 'sankeyValues', 'checkbox', true), input('node gap (px)', 'sankeyGap', 'number', 10, 'min="0" max="60"'));
   if (lay.annotations && lay.annotations.length) {
     s.append(input('all text labels', 'allLabels', 'checkbox', true));
     f.layout.annotations.forEach((a, i) => {
