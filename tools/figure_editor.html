@@ -220,6 +220,44 @@ async function saveFile(filename, blob) {
 
 // ---------- drawn diagrams (SVG): size, text size, text on/off, color remapping ----------
 const svgColors = f => [...new Set((f.svg.match(/#[0-9a-fA-F]{6}\b/g) || []).map(c => c.toLowerCase()))].filter(c => c !== '#ffffff');
+// Portrait: turn the whole drawing 90° clockwise. With 'upright', each label is turned back
+// around its own anchor so it still reads left to right.
+function rotateSvg(src, upright) {
+  const doc = new DOMParser().parseFromString(src, 'image/svg+xml'), svg = doc.documentElement;
+  const vb = svg.getAttribute('viewBox').split(/[\s,]+/).map(Number), W = vb[2], H = vb[3];
+  const NS = 'http://www.w3.org/2000/svg', g = doc.createElementNS(NS, 'g');
+  [...svg.childNodes].forEach(n => { if (!(n.nodeName === 'defs' || n.nodeName === 'style')) g.appendChild(n); });
+  g.setAttribute('transform', `translate(${H} 0) rotate(90)`);
+  svg.appendChild(g); svg.setAttribute('viewBox', `0 0 ${H} ${W}`);
+  if (upright) {
+    // Labels stacked in the original (same x, consecutive lines) turn as one block around their
+    // shared centre, so the stack stays a stack; single labels turn around their own middle.
+    const texts = [...g.querySelectorAll('text')].map(tx => ({ tx, x: +tx.getAttribute('x') || 0, y: +tx.getAttribute('y') || 0,
+      fs: +tx.getAttribute('font-size') || 14, r: +((tx.getAttribute('transform') || '').match(/rotate\(\s*(-?[\d.]+)/) || [0, 0])[1] }));
+    const used = new Set();
+    texts.forEach((a, i) => {
+      if (used.has(i) || a.r) return;
+      const grp = [i];
+      texts.forEach((c, j) => { if (j !== i && !used.has(j) && !c.r && Math.abs(c.x - a.x) < 1.5 && grp.some(k => Math.abs(texts[k].y - c.y) < 2.6 * Math.max(texts[k].fs, c.fs))) grp.push(j); });
+      if (grp.length > 1) {
+        grp.forEach(k => used.add(k));
+        const ys = grp.map(k => texts[k].y), cy = (Math.min(...ys) + Math.max(...ys)) / 2 - texts[i].fs * 0.35;
+        grp.forEach(k => texts[k].tx.setAttribute('transform', `rotate(-90 ${a.x} ${cy})`));
+      }
+    });
+    texts.forEach((a, i) => {
+      if (used.has(i)) return;
+      let r = a.r, eff = ((90 + r) % 360 + 540) % 360 - 180;          // angle it would show at in portrait, in (-180, 180]
+      while (eff >= 90) { r -= 90; eff -= 90; } while (eff <= -90) { r += 90; eff += 90; }
+      a.tx.setAttribute('transform', `rotate(${r} ${a.x} ${a.y})`); a.tx.setAttribute('dominant-baseline', 'middle');
+    });
+    const m = Math.round(Math.max(W, H) * 0.04);            // room for labels that now stick out sideways
+    svg.setAttribute('viewBox', `${-m} 0 ${H + 2 * m} ${W}`);
+    const bg = [...g.children].find(e => e.nodeName === 'rect' && +e.getAttribute('width') === W && +e.getAttribute('height') === H);
+    if (bg) { const r2 = doc.createElementNS(NS, 'rect'); r2.setAttribute('x', -m); r2.setAttribute('y', 0); r2.setAttribute('width', H + 2 * m); r2.setAttribute('height', W); r2.setAttribute('fill', bg.getAttribute('fill')); svg.insertBefore(r2, g); }
+  }
+  return new XMLSerializer().serializeToString(svg);
+}
 function svgText(name) {
   const f = FIGS[name], st = store[name] || {};
   let s = f.svg;
@@ -228,7 +266,11 @@ function svgText(name) {
   s = s.replace(/\u0000/g, '');
   const k = (st.svgFont ?? 100) / 100;
   if (k !== 1) s = s.replace(/font-size="([\d.]+)"/g, (_, n) => `font-size="${(+n * k).toFixed(1)}"`);
-  const w = st.w ?? f.w, h = st.h ?? f.h;
+  const portrait = st.orient === 'portrait';
+  if (portrait) s = rotateSvg(s, st.upright !== false);
+  let pw = f.h;
+  if (portrait) { const vb = s.match(/viewBox="([^"]+)"/)[1].split(/[\s,]+/).map(Number); pw = Math.round(f.w * vb[2] / vb[3]); }
+  const w = st.w ?? (portrait ? pw : f.w), h = st.h ?? (portrait ? f.w : f.h);
   s = s.replace('<svg ', `<svg width="${w}" height="${h}" `);
   if (st.svgText === false) s = s.replace(/(<svg[^>]*>)/, '$1<style>text{display:none}</style>');
   return { s, w, h };
@@ -242,7 +284,12 @@ function drawSvg() {
 function svgPanel() {
   const f = FIGS[cur], P = $('panel'); P.innerHTML = '';
   let s = section('Size and text', true);
-  s.append(input('width (px)', 'w', 'number', f.w, 'min="200" step="10"'), input('height (px)', 'h', 'number', f.h, 'min="100" step="10"'));
+  const st0 = store[cur] || {}, por = st0.orient === 'portrait';
+  const oc = choice('orientation', 'orient', ['landscape', 'portrait'], 'landscape');
+  oc.querySelector('select').onchange = e => { const st = store[cur] = store[cur] || {}; st.orient = e.target.value; delete st.w; delete st.h; save(); panel(); draw(); };
+  s.append(oc);
+  if (por) s.append(input('keep text upright', 'upright', 'checkbox', true));
+  s.append(input('width (px)', 'w', 'number', por ? f.h : f.w, 'min="100" step="10"'), input('height (px)', 'h', 'number', por ? f.w : f.h, 'min="100" step="10"'));
   s.append(el('<div class="hint">The drawing keeps its proportions inside the box; change width and height together to resize it.</div>'));
   s.append(input('text size (%)', 'svgFont', 'number', 100, 'min="50" max="200" step="5"'), input('show text', 'svgText', 'checkbox', true));
   P.append(s);
