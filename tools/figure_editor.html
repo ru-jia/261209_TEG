@@ -269,6 +269,7 @@ function draw() {
   $('stage').classList.toggle('transp', TRANSP);
   if (FIGS[cur].svg) { drawSvg(); return; }
   $('stage').style.width = '';
+  if ($('stage').querySelector(':scope > svg')) $('stage').innerHTML = '';   // leaving a diagram: clear its drawing before Plotly draws
   if (!AUTO[cur]) {
     const st = store[cur]; const axes = st && st.axes; if (axes) delete st.axes;
     const b0 = build(cur); Plotly.newPlot('stage', b0.data, b0.lay);

@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEG ice-run figure editor</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #1b282b; background: #eef1ef; font: 14px system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: 285px minmax(0, 1fr); min-height: 100vh; }
+  aside { padding: 23px 20px; background: #fbfcfa; border-right: 1px solid #d5deda; }
+  h1 { margin: 0 0 16px; font-size: 20px; letter-spacing: -.035em; }
+  h2 { margin: 0 0 8px; font-size: 13px; }
+  section { border-top: 1px solid #d5deda; padding: 14px 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; }
+  input[type=number] { width: 83px; padding: 5px; }
+  input[type=color] { width: 37px; height: 25px; padding: 1px; cursor: pointer; }
+  input { accent-color: #155755; }
+  input:disabled { opacity: .55; }
+  button { font: inherit; padding: 7px 11px; border: 1px solid #bfcac7; border-radius: 5px; background: white; color: inherit; cursor: pointer; }
+  .primary { background: #155755; color: white; border-color: #155755; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .workspace { padding: 22px; min-width: 0; }
+  .viewport { overflow: auto; padding: 0 0 6px; }
+  #figure svg { display: block; width: 100%; height: auto; background: white; }
+  .note { font-size: 12px; color: #526366; line-height: 1.5; }
+  details { margin-top: 12px; max-width: 820px; }
+  summary { cursor: pointer; }
+  a { color: #155755; }
+  [role=status] { font-size: 12px; min-height: 1.4em; }
+  @media (max-width: 750px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    aside { border-right: 0; border-bottom: 1px solid #d5deda; }
+    .workspace { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <aside>
+    <h1>TEG ice-run figure editor</h1>
+    <section aria-labelledby="size"><h2 id="size">Figure dimensions</h2><div id="dimensions"></div></section>
+    <section aria-labelledby="color"><h2 id="color">Colors</h2><div id="colors"></div></section>
+    <section aria-labelledby="labels"><h2 id="labels">Figure text</h2><div id="labels-panel"></div></section>
+    <button id="reset" type="button">Reset settings</button>
+  </aside>
+  <article class="workspace">
+    <div class="toolbar">
+      <button id="svg-export" type="button" class="primary">Download SVG</button>
+      <button id="png-export" type="button">Download PNG</button>
+      <label>PNG scale <select id="scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option></select></label>
+    </div>
+    <div class="viewport"><div id="figure"></div></div>
+    <p id="status" role="status"></p>
+    <details class="note">
+      <summary>Data and figure notes</summary>
+      <p>Main traces use 15-second bins. Voltage traces show medians. Rate is the number of successful sensing events divided by 15 seconds. The shaded interval is 17:20–17:35 EST. The capacitor voltages in its annotation are medians from the first and last 20 seconds of the interval.</p>
+      <p>Response insets show five-second medians of loaded TEG voltage and individual logged thermocouple points. Time zero comes from the operator’s messages. The measured temperature gap is between the hot plate and the heatsink. The controller ran on USB power.</p>
+      <p><a href="../data/261210_161937_clean_runs_PI_vs_obs.csv">Logger CSV</a> · <a href="../data/261210_meter_thermocouple.csv">Meter and thermocouple CSV</a> · <a href="https://claude.ai/chat/a9125cc0-0da7-44a7-8673-3299b92c106d">Bench conversation</a></p>
+    </details>
+  </article>
+</main>
+<script>
+'use strict';
+const data = {"start":61680,"end":65160,"on":62179,"off":64122,"limit":63330.257,"plateau":[62400.0,63300.0],"teg":[[61687.5,91.47],[61702.5,91.33],[61717.5,91.15],[61732.5,91.79],[61747.5,91.18],[61762.5,91.14],[61777.5,91.57],[61792.5,91.65],[61807.5,91.44],[61822.5,91.68],[61837.5,91.82],[61852.5,91.79],[61867.5,92.03],[61882.5,91.75],[61897.5,91.68],[61912.5,91.83],[61927.5,91.55],[61942.5,91.7],[61957.5,91.61],[61972.5,91.39],[61987.5,91.17],[62002.5,91.66],[62017.5,92.12],[62032.5,92.38],[62047.5,86.4],[62062.5,85.27],[62077.5,84.88],[62092.5,84.96],[62107.5,84.02],[62122.5,83.2],[62137.5,82.84],[62152.5,83.24],[62167.5,83.14],[62182.5,92.8],[62197.5,113.52],[62212.5,121.54],[62227.5,125.21],[62242.5,126.71],[62257.5,127.12],[62272.5,126.87],[62287.5,126.8],[62302.5,126.65],[62317.5,126.58],[62332.5,126.5],[62347.5,126.73],[62362.5,126.72],[62377.5,126.7],[62392.5,126.67],[62407.5,126.67],[62422.5,126.6],[62437.5,126.48],[62452.5,126.45],[62467.5,126.61],[62482.5,126.61],[62497.5,126.77],[62512.5,126.76],[62527.5,126.8],[62542.5,126.73],[62557.5,126.57],[62572.5,126.66],[62587.5,126.49],[62602.5,126.21],[62617.5,126.13],[62632.5,126.35],[62647.5,126.41],[62662.5,126.3],[62677.5,126.07],[62692.5,125.85],[62707.5,125.72],[62722.5,125.7],[62737.5,125.62],[62752.5,125.6],[62767.5,125.66],[62782.5,125.7],[62797.5,125.83],[62812.5,125.82],[62827.5,125.84],[62842.5,125.56],[62857.5,125.46],[62872.5,125.41],[62887.5,125.55],[62902.5,125.61],[62917.5,125.78],[62932.5,125.71],[62947.5,125.66],[62962.5,125.33],[62977.5,125.3],[62992.5,125.28],[63007.5,125.31],[63022.5,125.28],[63037.5,125.23],[63052.5,125.1],[63067.5,125.04],[63082.5,124.88],[63097.5,124.79],[63112.5,124.71],[63127.5,124.58],[63142.5,124.49],[63157.5,124.2],[63172.5,124.23],[63187.5,124.42],[63202.5,124.42],[63217.5,124.45],[63232.5,124.52],[63247.5,124.51],[63262.5,124.38],[63277.5,124.35],[63292.5,124.39],[63307.5,124.29],[63322.5,124.31],[63337.5,123.91],[63352.5,123.94],[63367.5,123.94],[63382.5,123.93],[63397.5,124.5],[63412.5,124.7],[63427.5,123.9],[63442.5,123.66],[63457.5,123.59],[63472.5,123.52],[63487.5,123.5],[63502.5,123.48],[63517.5,123.45],[63532.5,123.46],[63547.5,123.43],[63562.5,123.53],[63577.5,123.5],[63592.5,123.44],[63607.5,123.69],[63622.5,123.29],[63637.5,126.44],[63652.5,126.91],[63667.5,127.08],[63682.5,127.0],[63697.5,127.1],[63712.5,127.29],[63727.5,127.32],[63742.5,127.45],[63757.5,127.45],[63772.5,127.57],[63787.5,127.71],[63802.5,127.97],[63817.5,128.16],[63832.5,127.84],[63847.5,127.89],[63862.5,128.02],[63877.5,128.42],[63892.5,128.42],[63907.5,128.09],[63922.5,127.65],[63937.5,127.5],[63952.5,126.98],[63967.5,127.12],[63982.5,127.19],[63997.5,127.48],[64012.5,127.49],[64027.5,127.2],[64042.5,127.35],[64057.5,127.59],[64072.5,127.33],[64087.5,127.13],[64102.5,127.46],[64117.5,127.66],[64132.5,113.16],[64147.5,102.15],[64162.5,98.21],[64177.5,96.75],[64192.5,96.15],[64207.5,95.72],[64222.5,95.42],[64237.5,95.19],[64252.5,94.72],[64267.5,94.33],[64282.5,94.19],[64297.5,93.94],[64312.5,93.5],[64327.5,92.79],[64342.5,92.52],[64357.5,92.36],[64372.5,92.41],[64387.5,92.2],[64402.5,91.95],[64417.5,91.78],[64432.5,91.71],[64447.5,90.98],[64462.5,90.84],[64477.5,90.97],[64492.5,90.77],[64507.5,90.73],[64522.5,90.61],[64537.5,90.11],[64552.5,89.41],[64567.5,89.34],[64582.5,89.05],[64597.5,88.79],[64612.5,88.33],[64627.5,88.2],[64642.5,88.15],[64657.5,88.09],[64672.5,88.1],[64687.5,87.88],[64702.5,87.84],[64717.5,87.77],[64732.5,87.79],[64747.5,87.89],[64762.5,87.92],[64777.5,88.15],[64792.5,88.16],[64807.5,88.27],[64822.5,88.41],[64837.5,88.5],[64852.5,88.32],[64867.5,88.45],[64882.5,88.62],[64897.5,88.07],[64912.5,87.93],[64927.5,88.18],[64942.5,88.59],[64957.5,88.72],[64972.5,88.93],[64987.5,88.96],[65002.5,89.0],[65017.5,89.17],[65032.5,89.36],[65047.5,88.66],[65062.5,88.73],[65077.5,88.45],[65092.5,87.89],[65107.5,87.94],[65122.5,87.9],[65137.5,87.63],[65152.5,87.48]],"rate":[[61687.5,1.733],[61702.5,1.667],[61717.5,1.667],[61732.5,1.733],[61747.5,1.6],[61762.5,1.6],[61777.5,1.667],[61792.5,1.533],[61807.5,1.6],[61822.5,1.533],[61837.5,1.467],[61852.5,1.467],[61867.5,1.467],[61882.5,1.467],[61897.5,1.4],[61912.5,1.4],[61927.5,1.4],[61942.5,1.4],[61957.5,1.4],[61972.5,1.333],[61987.5,1.333],[62002.5,1.333],[62017.5,1.267],[62032.5,1.267],[62047.5,1.267],[62062.5,1.333],[62077.5,1.333],[62092.5,1.4],[62107.5,1.4],[62122.5,1.533],[62137.5,1.533],[62152.5,1.6],[62167.5,1.667],[62182.5,1.8],[62197.5,1.867],[62212.5,2.133],[62227.5,2.267],[62242.5,2.467],[62257.5,2.8],[62272.5,3.0],[62287.5,3.267],[62302.5,3.6],[62317.5,3.867],[62332.5,4.2],[62347.5,4.533],[62362.5,4.733],[62377.5,5.0],[62392.5,5.0],[62407.5,5.0],[62422.5,5.0],[62437.5,5.0],[62452.5,5.0],[62467.5,5.0],[62482.5,5.0],[62497.5,5.0],[62512.5,5.0],[62527.5,5.0],[62542.5,5.0],[62557.5,5.0],[62572.5,5.0],[62587.5,5.0],[62602.5,5.0],[62617.5,5.0],[62632.5,5.0],[62647.5,5.0],[62662.5,5.0],[62677.5,5.0],[62692.5,5.0],[62707.5,5.0],[62722.5,5.0],[62737.5,5.0],[62752.5,5.0],[62767.5,5.0],[62782.5,5.0],[62797.5,5.0],[62812.5,5.0],[62827.5,5.0],[62842.5,5.0],[62857.5,5.0],[62872.5,5.0],[62887.5,5.0],[62902.5,5.0],[62917.5,5.0],[62932.5,5.0],[62947.5,5.0],[62962.5,5.0],[62977.5,5.0],[62992.5,5.0],[63007.5,5.0],[63022.5,5.0],[63037.5,5.0],[63052.5,5.0],[63067.5,5.0],[63082.5,5.0],[63097.5,5.0],[63112.5,5.0],[63127.5,5.0],[63142.5,5.0],[63157.5,5.0],[63172.5,5.0],[63187.5,5.0],[63202.5,5.0],[63217.5,5.0],[63232.5,5.0],[63247.5,5.0],[63262.5,5.0],[63277.5,5.0],[63292.5,5.0],[63307.5,5.0],[63322.5,5.0],[63337.5,9.867],[63352.5,10.0],[63367.5,10.0],[63382.5,10.0],[63397.5,10.0],[63412.5,10.0],[63427.5,10.0],[63442.5,10.0],[63457.5,10.0],[63472.5,10.0],[63487.5,10.0],[63502.5,10.0],[63517.5,10.0],[63532.5,10.0],[63547.5,10.0],[63562.5,10.0],[63577.5,10.0],[63592.5,10.0],[63607.5,10.0],[63622.5,10.0],[63637.5,10.0],[63652.5,9.933],[63667.5,9.8],[63682.5,9.733],[63697.5,9.6],[63712.5,9.467],[63727.5,9.333],[63742.5,9.2],[63757.5,9.133],[63772.5,8.933],[63787.5,8.933],[63802.5,8.8],[63817.5,8.667],[63832.5,8.667],[63847.5,8.533],[63862.5,8.467],[63877.5,8.4],[63892.5,8.267],[63907.5,8.267],[63922.5,8.133],[63937.5,8.0],[63952.5,7.933],[63967.5,7.733],[63982.5,7.667],[63997.5,7.533],[64012.5,7.4],[64027.5,7.333],[64042.5,7.267],[64057.5,7.067],[64072.5,7.0],[64087.5,6.933],[64102.5,6.867],[64117.5,6.733],[64132.5,6.667],[64147.5,6.467],[64162.5,6.267],[64177.5,6.0],[64192.5,5.867],[64207.5,5.6],[64222.5,5.4],[64237.5,5.133],[64252.5,4.933],[64267.5,4.667],[64282.5,4.533],[64297.5,4.267],[64312.5,4.133],[64327.5,3.933],[64342.5,3.8],[64357.5,3.6],[64372.5,3.467],[64387.5,3.267],[64402.5,3.133],[64417.5,3.0],[64432.5,2.867],[64447.5,2.733],[64462.5,2.533],[64477.5,2.467],[64492.5,2.333],[64507.5,2.2],[64522.5,2.067],[64537.5,1.933],[64552.5,1.867],[64567.5,1.733],[64582.5,1.6],[64597.5,1.6],[64612.5,1.467],[64627.5,1.4],[64642.5,1.333],[64657.5,1.333],[64672.5,1.2],[64687.5,1.2],[64702.5,1.2],[64717.5,1.067],[64732.5,1.133],[64747.5,1.067],[64762.5,1.133],[64777.5,1.067],[64792.5,1.0],[64807.5,1.067],[64822.5,0.933],[64837.5,0.933],[64852.5,0.933],[64867.5,0.867],[64882.5,0.867],[64897.5,0.867],[64912.5,0.867],[64927.5,0.8],[64942.5,0.867],[64957.5,0.8],[64972.5,0.8],[64987.5,0.8],[65002.5,0.8],[65017.5,0.8],[65032.5,0.8],[65047.5,0.867],[65062.5,0.867],[65077.5,0.8],[65092.5,0.867],[65107.5,0.867],[65122.5,0.867],[65137.5,0.8],[65152.5,0.867]],"store":[[61687.5,3.71],[61702.5,3.712],[61717.5,3.7105],[61732.5,3.711],[61747.5,3.709],[61762.5,3.71],[61777.5,3.71],[61792.5,3.71],[61807.5,3.708],[61822.5,3.7085],[61837.5,3.709],[61852.5,3.709],[61867.5,3.708],[61882.5,3.708],[61897.5,3.708],[61912.5,3.708],[61927.5,3.709],[61942.5,3.708],[61957.5,3.708],[61972.5,3.708],[61987.5,3.708],[62002.5,3.708],[62017.5,3.708],[62032.5,3.707],[62047.5,3.7085],[62062.5,3.709],[62077.5,3.71],[62092.5,3.711],[62107.5,3.711],[62122.5,3.712],[62137.5,3.712],[62152.5,3.713],[62167.5,3.713],[62182.5,3.715],[62197.5,3.718],[62212.5,3.719],[62227.5,3.722],[62242.5,3.723],[62257.5,3.725],[62272.5,3.727],[62287.5,3.73],[62302.5,3.732],[62317.5,3.733],[62332.5,3.736],[62347.5,3.737],[62362.5,3.737],[62377.5,3.738],[62392.5,3.737],[62407.5,3.738],[62422.5,3.74],[62437.5,3.74],[62452.5,3.741],[62467.5,3.741],[62482.5,3.742],[62497.5,3.742],[62512.5,3.743],[62527.5,3.744],[62542.5,3.745],[62557.5,3.746],[62572.5,3.747],[62587.5,3.748],[62602.5,3.748],[62617.5,3.748],[62632.5,3.75],[62647.5,3.75],[62662.5,3.751],[62677.5,3.751],[62692.5,3.753],[62707.5,3.755],[62722.5,3.755],[62737.5,3.7555],[62752.5,3.756],[62767.5,3.756],[62782.5,3.758],[62797.5,3.759],[62812.5,3.76],[62827.5,3.761],[62842.5,3.764],[62857.5,3.765],[62872.5,3.765],[62887.5,3.765],[62902.5,3.765],[62917.5,3.767],[62932.5,3.768],[62947.5,3.769],[62962.5,3.769],[62977.5,3.77],[62992.5,3.77],[63007.5,3.772],[63022.5,3.772],[63037.5,3.773],[63052.5,3.774],[63067.5,3.775],[63082.5,3.775],[63097.5,3.776],[63112.5,3.777],[63127.5,3.777],[63142.5,3.777],[63157.5,3.778],[63172.5,3.779],[63187.5,3.78],[63202.5,3.782],[63217.5,3.783],[63232.5,3.784],[63247.5,3.784],[63262.5,3.786],[63277.5,3.787],[63292.5,3.788],[63307.5,3.788],[63322.5,3.789],[63337.5,3.786],[63352.5,3.783],[63367.5,3.781],[63382.5,3.779],[63397.5,3.778],[63412.5,3.776],[63427.5,3.774],[63442.5,3.772],[63457.5,3.771],[63472.5,3.769],[63487.5,3.767],[63502.5,3.765],[63517.5,3.764],[63532.5,3.761],[63547.5,3.759],[63562.5,3.757],[63577.5,3.755],[63592.5,3.753],[63607.5,3.751],[63622.5,3.749],[63637.5,3.746],[63652.5,3.743],[63667.5,3.741],[63682.5,3.74],[63697.5,3.738],[63712.5,3.736],[63727.5,3.733],[63742.5,3.733],[63757.5,3.73],[63772.5,3.729],[63787.5,3.728],[63802.5,3.727],[63817.5,3.726],[63832.5,3.724],[63847.5,3.723],[63862.5,3.722],[63877.5,3.721],[63892.5,3.72],[63907.5,3.718],[63922.5,3.718],[63937.5,3.715],[63952.5,3.715],[63967.5,3.713],[63982.5,3.712],[63997.5,3.7115],[64012.5,3.71],[64027.5,3.71],[64042.5,3.708],[64057.5,3.708],[64072.5,3.707],[64087.5,3.707],[64102.5,3.707],[64117.5,3.705],[64132.5,3.704],[64147.5,3.701],[64162.5,3.698],[64177.5,3.698],[64192.5,3.696],[64207.5,3.694],[64222.5,3.693],[64237.5,3.691],[64252.5,3.69],[64267.5,3.689],[64282.5,3.688],[64297.5,3.689],[64312.5,3.687],[64327.5,3.686],[64342.5,3.687],[64357.5,3.685],[64372.5,3.685],[64387.5,3.685],[64402.5,3.684],[64417.5,3.684],[64432.5,3.684],[64447.5,3.684],[64462.5,3.684],[64477.5,3.684],[64492.5,3.683],[64507.5,3.684],[64522.5,3.683],[64537.5,3.684],[64552.5,3.684],[64567.5,3.684],[64582.5,3.684],[64597.5,3.685],[64612.5,3.685],[64627.5,3.685],[64642.5,3.685],[64657.5,3.687],[64672.5,3.687],[64687.5,3.687],[64702.5,3.687],[64717.5,3.689],[64732.5,3.689],[64747.5,3.69],[64762.5,3.691],[64777.5,3.691],[64792.5,3.691],[64807.5,3.691],[64822.5,3.692],[64837.5,3.693],[64852.5,3.693],[64867.5,3.693],[64882.5,3.694],[64897.5,3.694],[64912.5,3.694],[64927.5,3.696],[64942.5,3.6965],[64957.5,3.696],[64972.5,3.696],[64987.5,3.697],[65002.5,3.698],[65017.5,3.698],[65032.5,3.7],[65047.5,3.699],[65062.5,3.699],[65077.5,3.701],[65092.5,3.7],[65107.5,3.7005],[65122.5,3.7],[65137.5,3.701],[65152.5,3.701]],"responses":[[[62121.5,83.24],[62126.5,82.8],[62131.5,82.86],[62136.5,82.9],[62141.5,82.8],[62146.5,83.05],[62151.5,83.27],[62156.5,83.25],[62161.5,83.11],[62166.5,83.16],[62171.5,83.24],[62176.5,83.73],[62181.5,89.47],[62186.5,100.51],[62191.5,107.01],[62196.5,112.57],[62201.5,116.56],[62206.5,119.14],[62211.5,121.3],[62216.5,122.94],[62221.5,124.31],[62226.5,125.12],[62231.5,125.82],[62236.5,126.16],[62241.5,126.64],[62246.5,126.88],[62251.5,126.99],[62256.5,127.2],[62261.5,127.12],[62266.5,126.98],[62271.5,126.87],[62276.5,126.83],[62281.5,126.78],[62286.5,126.79],[62291.5,126.82],[62296.5,126.79],[62301.5,126.68],[62306.5,126.58],[62311.5,126.59],[62316.5,126.55],[62321.5,126.58],[62326.5,126.5],[62331.5,126.48],[62336.5,126.52],[62341.5,126.63],[62346.5,126.76],[62351.5,126.74],[62356.5,126.78],[62361.5,126.74],[62366.5,126.69],[62371.5,126.63],[62376.5,126.66],[62381.5,126.74],[62386.5,126.68],[62391.5,126.68],[62396.5,126.66],[62401.5,126.64],[62406.5,126.66],[62411.5,126.7],[62416.5,126.66],[62421.5,126.61],[62426.5,126.5],[62431.5,126.47],[62436.5,126.48],[62441.5,126.48],[62446.5,126.44],[62451.5,126.41],[62456.5,126.48],[62461.5,126.54],[62466.5,126.61],[62471.5,126.64],[62476.5,126.57],[62481.5,126.56],[62486.5,126.7],[62491.5,126.76],[62496.5,126.76],[62501.5,126.81],[62506.5,126.75],[62511.5,126.73],[62516.5,126.8],[62521.5,126.82],[62526.5,126.77],[62531.5,126.78],[62536.5,126.84],[62541.5,126.76],[62546.5,126.62],[62551.5,126.55],[62556.5,126.56],[62561.5,126.57],[62566.5,126.6],[62571.5,126.66],[62576.5,126.71],[62581.5,126.62],[62586.5,126.51],[62591.5,126.38],[62596.5,126.3],[62601.5,126.23],[62606.5,126.1],[62611.5,126.09],[62616.5,126.11],[62621.5,126.16],[62626.5,126.3],[62631.5,126.34],[62636.5,126.36],[62641.5,126.45],[62646.5,126.38],[62651.5,126.41],[62656.5,126.37]],[[64064.5,127.62],[64069.5,127.42],[64074.5,127.3],[64079.5,127.11],[64084.5,127.1],[64089.5,127.15],[64094.5,127.27],[64099.5,127.42],[64104.5,127.47],[64109.5,127.56],[64114.5,127.66],[64119.5,127.75],[64124.5,123.73],[64129.5,116.71],[64134.5,111.06],[64139.5,106.74],[64144.5,103.59],[64149.5,101.41],[64154.5,99.84],[64159.5,98.76],[64164.5,97.97],[64169.5,97.39],[64174.5,96.97],[64179.5,96.62],[64184.5,96.37],[64189.5,96.24],[64194.5,96.1],[64199.5,95.92],[64204.5,95.83],[64209.5,95.61],[64214.5,95.53],[64219.5,95.48],[64224.5,95.35],[64229.5,95.33],[64234.5,95.26],[64239.5,95.16],[64244.5,94.99],[64249.5,94.78],[64254.5,94.68],[64259.5,94.54],[64264.5,94.38],[64269.5,94.27],[64274.5,94.24],[64279.5,94.21],[64284.5,94.16],[64289.5,94.11],[64294.5,93.98],[64299.5,93.91],[64304.5,93.86],[64309.5,93.62],[64314.5,93.45],[64319.5,93.17],[64324.5,92.91],[64329.5,92.76],[64334.5,92.74],[64339.5,92.6],[64344.5,92.48],[64349.5,92.43],[64354.5,92.38],[64359.5,92.33],[64364.5,92.34],[64369.5,92.4],[64374.5,92.41],[64379.5,92.41],[64384.5,92.38],[64389.5,92.16],[64394.5,91.98],[64399.5,91.96],[64404.5,91.99],[64409.5,91.86],[64414.5,91.82],[64419.5,91.72],[64424.5,91.77],[64429.5,91.71],[64434.5,91.7],[64439.5,91.54],[64444.5,91.23],[64449.5,90.86],[64454.5,90.75],[64459.5,90.8],[64464.5,90.86],[64469.5,90.98],[64474.5,90.97],[64479.5,90.98],[64484.5,90.91],[64489.5,90.77],[64494.5,90.74],[64499.5,90.71],[64504.5,90.7],[64509.5,90.79],[64514.5,90.83],[64519.5,90.64],[64524.5,90.55],[64529.5,90.59],[64534.5,90.11],[64539.5,90.02],[64544.5,90.04],[64549.5,88.81],[64554.5,89.9],[64559.5,88.77],[64564.5,90.06],[64569.5,89.41],[64574.5,88.81],[64579.5,89.0],[64584.5,88.91],[64589.5,88.87],[64594.5,88.74],[64599.5,88.79]]],"therm":[[62185.0,13.3],[62306.0,16.8],[62425.0,18.0],[62658.0,19.6],[62774.0,20.2],[62897.0,20.3],[63018.0,21.3],[63459.0,20.8],[63578.0,20.9],[63700.0,20.7],[63820.0,20.1],[64084.0,21.1],[64235.0,19.5],[64356.0,17.8],[64476.0,15.9],[64595.0,15.0]]};
+const defaults = {
+  width: 1080, height: 930,
+  teg: '#176961', rate: '#233339', store: '#285b98', therm: '#a1492b',
+  guide: '#657772', shade: '#e3f1eb', ink: '#19272a', paper: '#ffffff',
+  text: true, title: true, events: true, result: true, axes: true, insets: true, footer: true
+};
+const key = 'teg-ice-run-figure-v1';
+const settings = { ...defaults };
+const byId = id => document.getElementById(id);
+const dimensions = { width: [740, 2400], height: [690, 2000] };
+const textOptions = {
+  title: 'Title and date', events: 'Intervention labels', result: '5 Hz result', axes: 'Axis titles and ticks',
+  insets: 'Inset headings and takeaway', footer: 'Footnote'
+};
+
+function validate(name, value) {
+  if (name in dimensions) {
+    const [min, max] = dimensions[name];
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : defaults[name];
+  }
+  if (typeof defaults[name] === 'boolean') return typeof value === 'boolean' ? value : defaults[name];
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : defaults[name];
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(key) || '{}') || {};
+  for (const name of Object.keys(defaults)) settings[name] = validate(name, saved[name]);
+} catch {
+  // The editor also works when browser storage is disabled.
+}
+
+function addControls(section, entries, type) {
+  for (const [name, label] of Object.entries(entries)) {
+    const row = document.createElement('label');
+    row.className = 'row';
+    row.append(document.createTextNode(label));
+    const input = document.createElement('input');
+    input.id = 'setting-' + name;
+    input.type = type;
+    if (type === 'number') [input.min, input.max] = dimensions[name];
+    row.append(input);
+    byId(section).append(row);
+    input.addEventListener('change', () => {
+      const value = type === 'checkbox' ? input.checked : type === 'number' ? input.valueAsNumber : input.value;
+      settings[name] = validate(name, value);
+      update();
+    });
+    if (type === 'color') input.addEventListener('input', () => {
+      settings[name] = validate(name, input.value);
+      update();
+    });
+  }
+}
+addControls('dimensions', { width: 'Width (px)', height: 'Height (px)' }, 'number');
+addControls('colors', {
+  teg: 'TEG voltage', rate: 'Sensing rate', store: 'Capacitor voltage', therm: 'Thermocouple points',
+  guide: 'Guide lines', shade: '5 Hz shading', ink: 'Text', paper: 'Background'
+}, 'color');
+addControls('labels-panel', { text: 'Show all text' }, 'checkbox');
+addControls('labels-panel', textOptions, 'checkbox');
+
+function update() {
+  for (const [name, value] of Object.entries(settings)) {
+    const input = byId('setting-' + name);
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value;
+    if (name in textOptions) input.disabled = !settings.text;
+  }
+  try { localStorage.setItem(key, JSON.stringify(settings)); } catch {}
+  draw();
+}
+
+const namespace = 'http://www.w3.org/2000/svg';
+function node(parent, tag, attributes, content) {
+  const element = document.createElementNS(namespace, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  if (content !== undefined) element.textContent = content;
+  parent.append(element);
+  return element;
+}
+const lerp = (value, lo, hi, start, end) => start + (value - lo) * (end - start) / (hi - lo);
+const clock = seconds => [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60)]
+  .map(value => String(value).padStart(2, '0')).join(':');
+
+function draw() {
+  const s = settings;
+  const enabled = name => s.text && s[name];
+  const { width, height } = s;
+  const font = Math.max(11, Math.min(19, width / 78));
+  const left = Math.max(61, 4.7 * font);
+  const right = width - 2 * font;
+  const top = 92;
+  const lower = height - 62;
+  const mainEnd = top + (lower - top) * .64;
+  const panelHeight = (mainEnd - top - 30) / 3;
+  const svg = document.createElementNS(namespace, 'svg');
+  for (const [name, value] of Object.entries({
+    width, height, viewBox: `0 0 ${width} ${height}`, role: 'img',
+    'aria-label': 'Ice-pack experiment with loaded TEG voltage, sensing rate, capacitor voltage and thermal response insets',
+    'font-family': 'Arial, sans-serif', fill: s.ink
+  })) svg.setAttribute(name, value);
+  const line = (x1, y1, x2, y2, color, dash = '', size = 1) =>
+    node(svg, 'line', { x1, y1, x2, y2, stroke: color, 'stroke-width': size, 'stroke-dasharray': dash });
+  const rect = (x, y, w, h, fill) => node(svg, 'rect', { x, y, width: w, height: h, fill });
+  const label = (x, y, value, size = font, anchor = 'start', bold = false, color = s.ink) =>
+    node(svg, 'text', { x, y, 'font-size': size, 'text-anchor': anchor, 'font-weight': bold ? 700 : 400, fill: color }, value);
+  const trace = (points, x, y, color, thickness) => {
+    let path = '', previous = false;
+    for (const [time, value] of points) {
+      if (value === null) { previous = false; continue; }
+      path += `${previous ? 'L' : 'M'}${x(time).toFixed(2)},${y(value).toFixed(2)} `;
+      previous = true;
+    }
+    node(svg, 'path', { d: path, fill: 'none', stroke: color, 'stroke-width': thickness, 'stroke-linejoin': 'round' });
+  };
+
+  rect(0, 0, width, height, s.paper);
+  if (enabled('title')) {
+    label(left, 35, 'Adaptive sensing during an ice-pack test', font * 1.75, 'start', true);
+    label(left, 56, 'TEG bench experiment · 10 Dec 2026 · local time (EST)', font * .9);
+  }
+
+  const x = time => lerp(time, data.start, data.end, left, right);
+  const main = [
+    { points: data.teg, bounds: [77, 134], ticks: [80, 100, 120], name: 'Loaded TEG voltage (mV)', color: s.teg },
+    { points: data.rate, bounds: [0, 11.2], ticks: [0, 5, 10], name: 'Successful readings per second', color: s.rate },
+    { points: data.store, bounds: [3.67, 3.8], ticks: [3.68, 3.71, 3.75, 3.79], name: 'Capacitor voltage (V)', color: s.store }
+  ];
+  const events = [[data.on, 'Ice on'], [data.limit, 'Rate ceiling raised to 10 Hz'], [data.off, 'Ice off']];
+  if (enabled('events')) for (const [time, name] of events) label(x(time), top - 11, name, font * .88, 'middle', true);
+
+  main.forEach(({ points, bounds, ticks, name, color }, index) => {
+    const yTop = top + index * (panelHeight + 15);
+    const bottom = yTop + panelHeight;
+    const y = value => lerp(value, ...bounds, bottom, yTop);
+    rect(x(data.plateau[0]), yTop, x(data.plateau[1]) - x(data.plateau[0]), panelHeight, s.shade);
+    for (const tick of ticks) {
+      line(left, y(tick), right, y(tick), s.guide + '39');
+      if (enabled('axes')) label(left - 8, y(tick) + 4, index === 2 ? tick.toFixed(2) : tick, font * .85, 'end');
+    }
+    for (const [time] of events) line(x(time), yTop, x(time), bottom, s.guide, '4 4');
+    if (index === 2) line(left, y(3.71), right, y(3.71), s.store, '4 4');
+    trace(points, x, y, color, 2);
+    if (enabled('axes')) {
+      label(left + 8, yTop + font, name, font * .9, 'start', true, color);
+      if (index === 2) label(right - 4, y(3.71) - 6, '3.71 V setpoint', font * .79, 'end', false, s.store);
+    }
+    if (index === 1 && enabled('result')) {
+      const middle = x((data.plateau[0] + data.plateau[1]) / 2);
+      label(middle, y(7.9), '4,500 readings in 15 min', font * .94, 'middle', true);
+      label(middle, y(6.5), 'Capacitor 3.739 → 3.788 V', font * .83, 'middle');
+    }
+  });
+  if (enabled('axes')) for (let t = 61800; t <= data.end; t += 600) {
+    line(x(t), mainEnd, x(t), mainEnd + 5, s.guide);
+    label(x(t), mainEnd + 18, clock(t), font * .84, 'middle');
+  }
+
+  if (enabled('insets')) {
+    label(left, mainEnd + 40, 'TEG voltage changed within about a minute. The measured temperature gap kept changing for several minutes.', font * .87, 'start', true);
+  }
+  const heading = mainEnd + 63;
+  const stripTop = heading + 21;
+  const stripHeight = (lower - stripTop - 12) / 2;
+  const gap = 4.6 * font;
+  const columnWidth = (right - left - gap) / 2;
+  for (const [index, time] of [data.on, data.off].entries()) {
+    const start = left + index * (columnWidth + gap);
+    const end = start + columnWidth;
+    const ix = second => lerp(second - time, -60, 480, start, end);
+    if (enabled('insets')) label(start, heading, index === 0 ? 'Ice-on response' : 'Ice-off response', font, 'start', true);
+    const strips = [
+      { bounds: [77, 134], ticks: [80, 100, 120], color: s.teg, name: 'Loaded TEG (mV)' },
+      { bounds: [11, 23], ticks: [12, 16, 20], color: s.therm, name: 'Hot plate − heatsink (°C) · manual readings' }
+    ];
+    strips.forEach(({ bounds, ticks, color, name }, strip) => {
+      const yTop = stripTop + strip * (stripHeight + 12);
+      const bottom = yTop + stripHeight;
+      const iy = value => lerp(value, ...bounds, bottom, yTop);
+      for (const tick of ticks) {
+        line(start, iy(tick), end, iy(tick), s.guide + '39');
+        if (enabled('axes')) label(start - 6, iy(tick) + 3, tick, font * .75, 'end', false, color);
+      }
+      line(start, yTop, start, bottom, color, '', 1.3);
+      line(ix(time), yTop, ix(time), bottom, s.guide, '4 4');
+      if (strip === 0) trace(data.responses[index], ix, iy, color, 1.65);
+      else for (const [stamp, value] of data.therm) {
+        if (stamp >= time - 60 && stamp <= time + 480) {
+          node(svg, 'circle', { cx: ix(stamp), cy: iy(value), r: 3.2, fill: color });
+        }
+      }
+      if (enabled('axes')) label(start, yTop - 4, name, font * .75, 'start', true, color);
+    });
+    if (enabled('axes')) {
+      for (const second of [0, 120, 240, 360, 480]) label(ix(time + second), lower + 15, second / 60, font * .78, 'middle');
+      label((start + end) / 2, lower + 31, 'Minutes from intervention', font * .79, 'middle');
+    }
+  }
+  if (enabled('footer')) label(left, height - 12, 'Controller powered by USB · intervention times from bench conversation', font * .77);
+  byId('figure').style.width = width + 'px';
+  byId('figure').style.maxWidth = '100%';
+  byId('figure').style.minWidth = '650px';
+  byId('figure').replaceChildren(svg);
+  byId('status').textContent = `Figure size ${width} × ${height} px`;
+}
+
+function download(blob, extension) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `teg-ice-run.${extension}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function svgBlob() {
+  return new Blob([new XMLSerializer().serializeToString(byId('figure').firstChild)], { type: 'image/svg+xml;charset=utf-8' });
+}
+byId('svg-export').onclick = () => download(svgBlob(), 'svg');
+byId('png-export').onclick = async () => {
+  const scale = Number(byId('scale').value);
+  const url = URL.createObjectURL(svgBlob());
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width * scale;
+    canvas.height = image.height * scale;
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw Error('PNG encoding failed');
+    download(blob, 'png');
+  } catch {
+    byId('status').textContent = 'PNG export failed. Try a smaller PNG scale.';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+byId('reset').onclick = () => {
+  Object.assign(settings, defaults);
+  update();
+};
+update();
+</script>
+</body>
+</html>
